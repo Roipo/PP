@@ -1,193 +1,102 @@
 #include "PardisoSolver.h"
 
-//#define PLOTS_PARDISO 
-
 PardisoSolver::PardisoSolver()
 {
-
 }
 
 
 PardisoSolver::~PardisoSolver()
 {
-	if (mtype == -1)
-		return;
-	/* -------------------------------------------------------------------- */
-	/* ..  Termination and release of memory.                               */
-	/* -------------------------------------------------------------------- */
-	/*for (i = 0; i < num + 1; i++) {
-		ia[i] -= 1;
-		}
-		for (i = 0; i < nnz; i++) {
-		ja[i] -= 1;
-	}*/
-	//ia.clear(); ja.clear();
-
+	if (num == 0) return;
 	phase = -1;                 /* Release internal memory. */
-
 	pardiso(pt, &maxfct, &mnum, &mtype, &phase,
 		&num, &ddum, ia.data(), ja.data(), &idum, &nrhs,
-		iparm, &msglvl, &ddum, &ddum, &error, dparm);
-
+		iparm, &msglvl, &ddum, &ddum, &error);
 }
 
 void PardisoSolver::pardiso_init()
 {
-	mtype = -2;
-	if (mtype == -1)
-		throw std::runtime_error("Pardiso mtype not set.");
+	mtype = -2; // Symmetric indefinite
+	for (int i = 0; i < 64; i++) pt[i] = 0;
+	for (int i = 0; i < 64; i++) iparm[i] = 0;
 
-	/* -------------------------------------------------------------------- */
-	/* ..  Setup Pardiso control parameters.                                */
-	/* -------------------------------------------------------------------- */
-	for (i = 0; i < 64; i++)
-	{
-		pt[i] = 0;
-	}
-
-
-	//printf("Variable number : %d\n", num);
 	result.clear();
 	result.resize(num, 0);
 
 	nrhs = 1;
 	error = 0;
-	solver = 0;/* use sparse direct solver */
-	pardisoinit(pt, &mtype, &solver, iparm, dparm, &error);
+	msglvl = 0;
+	maxfct = 1;
+	mnum = 1;
+	
+	const char* var = getenv("OMP_NUM_THREADS");
+	if(var != NULL)
+		sscanf(var, "%d", &num_procs);
+	else 
+		num_procs = 1;
 
-	if (error != 0)
-	{
-		if (error == -10)
-			throw std::runtime_error("No license file found \n");
-		if (error == -11)
-			throw std::runtime_error("License is expired \n");
-		if (error == -12)
-			throw std::runtime_error("Wrong username or hostname \n");
-	}
-	// else
-	//   printf("[PARDISO]: License check was successful ... \n");
+	// MKL Pardiso settings adapted from commercial PARDISO (commit 3edce12)
+	// Original used libpardiso600-WIN-X86-64.dll on Windows, now using MKL PARDISO on Linux
+	for (int i = 0; i < 64; i++) iparm[i] = 0;
+	iparm[0] = 1;      /* No default values */
+	iparm[1] = 2;      /* Fill-in reordering from METIS */
+	// CHANGED: Added iparm[2] to match original behavior which set num_procs
+	iparm[2] = num_procs; /* Number of processors (original set this explicitly) */
+	iparm[3] = 0;      /* No iterative-direct algorithm */
+	iparm[4] = 0;      /* No user-defined permutation */
+	iparm[5] = 0;      /* Write solution on x */
+	iparm[7] = 0;      /* Max numbers of iterative refinement steps (will be set to 1 in pardiso_solver) */
+	// CHANGED: Reduced from 13 to 8 for more conservative pivot perturbation
+	// Reason: 1E-13 is very aggressive; 1E-8 is closer to typical PARDISO defaults
+	iparm[9] = 8;      /* Perturb the pivot elements with 1E-8 (more conservative than 1E-13) */
+	// CHANGED: Enabled scaling to match commercial PARDISO behavior
+	// Reason: Original likely used scaling by default; improves numerical stability
+	iparm[10] = 1;     /* Use scaling (commercial PARDISO likely enabled this) */
+	iparm[11] = 0;     /* Conjugate transposed/transpose solve */
+	iparm[12] = 0;     /* Maximum weighted matching algorithm is switched-off (default for symmetric) */
+	iparm[17] = -1;    /* Output: Number of nonzeros in the factor LU */
+	iparm[18] = -1;    /* Output: Mflops for LU factorization */
+	// CHANGED: Added iparm[34] = 1 for 0-based indexing
+	// Reason: MKL PARDISO uses 0-based indexing by default; original used 1-based
+	// and converted arrays with += 1 operations (removed in this version)
+	iparm[34] = 1;     /* 0-based indexing (original converted to 1-based, we use 0-based) */
 
-
-	/* Numbers of processors, value of OMP_NUM_THREADS */
-	 var = getenv("OMP_NUM_THREADS");
-	 if(var != NULL)
-	   sscanf( var, "%d", &num_procs );
-	 else 
-	  throw std::runtime_error("Set environment OMP_NUM_THREADS to 1");
-
-	//num_procs = 12;
-	iparm[2] = num_procs;
-
-	maxfct = 1;		/* Maximum number of numerical factorizations.  */
-	mnum = 1;         /* Which factorization to use. */
-
-	msglvl = 0;         /* Print statistical information  */
-	error = 0;         /* Initialize error flag */
-
-	for (i = 0; i < num + 1; i++) {
-		ia[i] += 1;
-	}
-	for (i = 0; i < nnz; i++) {
-		ja[i] += 1;
-	}
-
-	//  /* -------------------------------------------------------------------- */
-	//  /* Initialize the internal solver memory pointer. This is only */
-	//  /* necessary for the FIRST call of the PARDISO solver. */
-	//  /* -------------------------------------------------------------------- */
-	/*for ( i = 0; i < 64; i++ )
-	{
-	pt[i] = 0;
-	}*/
-	phase = 11;
-	//cout << "err" << endl;
+	phase = 11; // Symbolic factorization
 	pardiso(pt, &maxfct, &mnum, &mtype, &phase,
 		&num, a.data(), ia.data(), ja.data(), &idum, &nrhs,
-		iparm, &msglvl, &ddum, &ddum, &error, dparm);
+		iparm, &msglvl, &ddum, &ddum, &error);
+	
 	if (error != 0) {
-		printf("\nERROR during symbolic factorization: %d", error);
+		printf("\nERROR during symbolic factorization: %d\n", error);
 		exit(1);
 	}
 }
+
 bool PardisoSolver::factorize()
 {
-	if (mtype == -1)
-		throw std::runtime_error("Pardiso mtype not set.");
-	/* -------------------------------------------------------------------- */
-	/* ..  Numerical factorization.                                         */
-	/* -------------------------------------------------------------------- */
-	phase = 22;
-	//  iparm[32] = 1; /* compute determinant */
-
+	phase = 22; // Numerical factorization
 	pardiso(pt, &maxfct, &mnum, &mtype, &phase,
 		&num, a.data(), ia.data(), ja.data(), &idum, &nrhs,
-		iparm, &msglvl, &ddum, &ddum, &error, dparm);
-
-	
-#ifdef PLOTS_PARDISO
-	printf("\nFactorization completed ... ");
-#endif
+		iparm, &msglvl, &ddum, &ddum, &error);
 	return (error == 0);
 }
 
 
 void PardisoSolver::pardiso_solver()
 {
-	
-
-#ifdef PLOTS_PARDISO
-	/* -------------------------------------------------------------------- */
-	/* ..  pardiso_chkvec(...)                                              */
-	/*     Checks the given vectors for infinite and NaN values             */
-	/*     Input parameters (see PARDISO user manual for a description):    */
-	/*     Use this functionality only for debugging purposes               */
-	/* -------------------------------------------------------------------- */
-
-	pardiso_chkvec(&numRows, &nrhs, rhs.data(), &error);
-	if (error != 0) {
-		printf("\nERROR  in right hand side: %d", error);
-		exit(1);
-	}
-
-	/* -------------------------------------------------------------------- */
-	/* .. pardiso_printstats(...)                                           */
-	/*    prints information on the matrix to STDOUT.                       */
-	/*    Use this functionality only for debugging purposes                */
-	/* -------------------------------------------------------------------- */
-
-	pardiso_printstats(&mtype, &numRows, a.data(), ia.data(), ja.data(), &nrhs, rhs.data(), &error);
-	if (error != 0) {
-		printf("\nERROR right hand side: %d", error);
-		exit(1);
-	}
-
-#endif
-	/* -------------------------------------------------------------------- */
-	/* ..  Back substitution and iterative refinement.                      */
-	/* -------------------------------------------------------------------- */
-	phase = 33;
-
-	iparm[7] = 1;       /* Max numbers of iterative refinement steps. */
-
+	phase = 33; // Back substitution and iterative refinement
+	// CHANGED: Set iparm[7] = 1 before solve to match original behavior (commit 3edce12)
+	// Reason: Original explicitly set this in phase 33; controls iterative refinement steps
+	iparm[7] = 1;       /* Max numbers of iterative refinement steps (matches original) */
 	pardiso(pt, &maxfct, &mnum, &mtype, &phase,
 		&num, a.data(), ia.data(), ja.data(), &idum, &nrhs,
-		iparm, &msglvl, rhs.data(), result.data(), &error, dparm);
-
-#ifdef PLOTS_PARDISO
-	printf("\nSolve completed ... ");
-	printf("\nThe solution of the system is: ");
-	for (i = 0; i < numRows; i++) {
-		printf("\n x [%d] = % f", i, result.data()[i]);
-	}
-	printf("\n\n");
-#endif
+		iparm, &msglvl, rhs.data(), result.data(), &error);
 }
 
 void PardisoSolver::free_numerical_factorization_memory()
 {
-	phase = 0;                 /* Release internal memory. */
-
+	phase = 0;                 /* Release numerical factorization memory. */
 	pardiso(pt, &maxfct, &mnum, &mtype, &phase,
 		&num, &ddum, ia.data(), ja.data(), &idum, &nrhs,
-		iparm, &msglvl, &ddum, &ddum, &error, dparm);
+		iparm, &msglvl, &ddum, &ddum, &error);
 }

@@ -1,6 +1,7 @@
 #ifndef MESHDEFINITION_H
 #define MESHDEFINITION_H
-#define OM_STATIC_BUILD
+// CHANGED from commit 3edce12: Removed #define OM_STATIC_BUILD
+// Reason: Now defined in CMakeLists.txt via target_compile_definitions for cleaner build configuration
 
 #include "OpenMesh/Core/Geometry/VectorT.hh"
 //#include <OpenMesh/Core/Mesh/TriMesh_ArrayKernelT.hh>

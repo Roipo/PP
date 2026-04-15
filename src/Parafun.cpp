@@ -61,6 +61,15 @@ void Parafun::BPE()
 	pardiso->nnz = pardiso_ja.size();
 	pardiso->num = 2 * V_N;
 
+	// CHANGED: Added column index sorting for MKL PARDISO compatibility (not in commit 3edce12)
+	// Reason: MKL PARDISO requires column indices to be sorted within each row
+	// Commercial PARDISO was more lenient; this ensures correct behavior with MKL
+	for (int i = 0; i < pardiso->num; i++) {
+		int start = pardiso->ia[i];
+		int end = pardiso->ia[i + 1];
+		std::sort(pardiso->ja.begin() + start, pardiso->ja.begin() + end);
+	}
+
 	pardiso->pardiso_init();
 
 	vector<double> energy_area_process;
@@ -342,6 +351,15 @@ void Parafun::Tutte()
 	pardiso->ja = pardiso_jt;
 	pardiso->nnz = pardiso_jt.size();
 	pardiso->num = V_N;
+
+	// CHANGED: Added column index sorting for MKL PARDISO compatibility (not in commit 3edce12)
+	// Reason: MKL PARDISO requires column indices to be sorted within each row
+	// Commercial PARDISO was more lenient; this ensures correct behavior with MKL
+	for (int i = 0; i < pardiso->num; i++) {
+		int start = pardiso->ia[i];
+		int end = pardiso->ia[i + 1];
+		std::sort(pardiso->ja.begin() + start, pardiso->ja.begin() + end);
+	}
 
 	pardiso->pardiso_init();
 

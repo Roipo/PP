@@ -1,24 +1,25 @@
 #pragma once
 
+// CHANGED from commit 3edce12: Updated headers for C++ standard compliance
+// Original used: <stdio.h>, <stdlib.h>, <math.h>
+// Now using C++ equivalents: <cstdio>, <cstdlib>, <cmath>
 #include <vector>
 #include <cmath>
-#include <stdio.h>
-#include <stdlib.h>
-#include <math.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cmath>
 #include <iostream>
 
 using namespace std;
 
+// CHANGED from commit 3edce12: Switched from commercial PARDISO to MKL PARDISO
+// Original declared: pardisoinit, pardiso_chkmatrix, pardiso_chkvec, pardiso_printstats
+// MKL PARDISO only needs the main pardiso() function with different signature
 extern "C" {
-	/* PARDISO prototype. */
-	void pardisoinit(void   *, int    *, int *, int *, double *, int *);
-	void pardiso(void   *, int    *, int *, int *, int *, int *,
-		double *, int    *, int *, int *, int *, int *,
-		int *, double *, double *, int *, double *);
-	void pardiso_chkmatrix(int *, int *, double *, int *, int *, int *);
-	void pardiso_chkvec(int *, int *, double *, int *);
-	void pardiso_printstats(int *, int *, double *, int *, int *, int *,
-		double *, int *);
+	/* MKL PARDISO prototype. */
+	void pardiso(void *, const int *, const int *, const int *, const int *, const int *,
+		const double *, const int *, const int *, int *, const int *, int *,
+		const int *, double *, double *, int *);
 }
 
 class PardisoSolver
@@ -43,37 +44,14 @@ public:
 	 int num;
 
 protected:
-	
-	//pardiso stuff
-	/*
-	1: real and structurally symmetric, supernode pivoting
-	2: real and symmetric positive definite
-	-2: real and symmetric indefinite, diagonal or Bunch-Kaufman pivoting
-	11: real and nonsymmetric, complete supernode pivoting
-	*/
+	// CHANGED from commit 3edce12: Simplified member variables for MKL PARDISO
+	// Removed: dparm[], solver, is_symmetric, is_upper_half, var, i, k
+	// Reason: MKL PARDISO doesn't use dparm; other variables were unused or unnecessary
 	int mtype;       /* Matrix Type */
-
-	// Remember if matrix is symmetric or not, to
-	// decide whether to eliminate the non-upper-
-	// diagonal entries from the input II,JJ,SS
-	bool is_symmetric;
-	bool is_upper_half;
-
-	int nrhs;     /* Number of right hand sides. */
-	/* Internal solver memory pointer pt, */
-	/* 32-bit: int pt[64]; 64-bit: long int pt[64] */
-	/* or void *pt[64] should be OK on both architectures */
 	void *pt[64];
-	/* Pardiso control parameters. */
 	int iparm[64];
-	double   dparm[64];
-	int maxfct, mnum, phase, error, msglvl, solver;
-	/* Number of processors. */
-	int      num_procs;
-	/* Auxiliary variables. */
-	char    *var;
-	int i, k;
-	double ddum;          /* Double dummy */
-	int idum;         /* Integer dummy. */
+	int maxfct, mnum, phase, error, msglvl, nrhs;
+	int num_procs;
+	double ddum;
+	int idum;
 };
-
